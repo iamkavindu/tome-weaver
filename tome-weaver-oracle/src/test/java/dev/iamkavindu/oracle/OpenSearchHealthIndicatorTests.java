@@ -2,6 +2,7 @@ package dev.iamkavindu.oracle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.health.contributor.Status;
@@ -23,7 +24,8 @@ class OpenSearchHealthIndicatorTests {
     @Test
     void downWhenOpenSearchIsUnreachable() throws Exception {
         var configuration = new OpenSearchConfiguration();
-        try (var transport = configuration.openSearchTransport("http://localhost:1")) {
+        var properties = new OracleProperties(new OracleProperties.OpenSearch("http://localhost:1"), Map.of());
+        try (var transport = configuration.openSearchTransport(properties)) {
             var unreachable = new OpenSearchHealthIndicator(configuration.openSearchClient(transport));
             assertThat(unreachable.health().getStatus()).isEqualTo(Status.DOWN);
         }
