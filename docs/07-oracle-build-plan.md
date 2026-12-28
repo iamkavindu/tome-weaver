@@ -161,6 +161,8 @@ Each step ends with a passing build and its own tests.
    indexes from their profiles and fills them. The same seed number always
    gives the same data. Orders defaults to 1 million rows. It replaces only
    the sample indexes.
+   Run it from `tome-weaver-oracle` with
+   `./mvnw spring-boot:run -Dspring-boot.run.profiles=seed`.
    *Done when:* two runs produce identical data.
 4. **Search with page numbers.** The endpoint, filters, text, sort, errors and
    OpenAPI description.
