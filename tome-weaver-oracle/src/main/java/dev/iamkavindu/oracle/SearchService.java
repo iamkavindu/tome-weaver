@@ -14,10 +14,13 @@ import java.util.Map;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.SortOptions;
 import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.query_dsl.TextQueryType;
+import org.opensearch.client.opensearch.core.SearchRequest.Builder;
+import org.opensearch.client.opensearch.core.search.HitsMetadata;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -42,8 +45,13 @@ class SearchService {
         if (profile == null) {
             throw new InvalidSearchException("profile", "unknown profile");
         }
-        if ((long) request.page() * request.size() > MAX_ROWS) {
-            throw new InvalidSearchException("page", "page * size must be at most " + MAX_ROWS);
+        if (request.cursor() != null && request.page() != null) {
+            throw new InvalidSearchException("page", "cannot be combined with cursor");
+        }
+        int page = request.page() == null ? 1 : request.page();
+        if ((long) page * request.size() > MAX_ROWS) {
+            throw new InvalidSearchException(
+                    "page", "page * size must be at most " + MAX_ROWS + "; use a cursor to read further");
         }
         var query = query(profile, request);
         var sort = sort(profile, request);
@@ -52,21 +60,54 @@ class SearchService {
                 .map(Map.Entry::getKey)
                 .toList();
 
+        var order = order(profile, request);
+        var search = new Builder()
+                .index(profile.index())
+                .query(query)
+                .sort(sort)
+                .size(request.size())
+                // Cursors need it too: without it, OpenSearch 3.10.1 silently skips rows with an empty sort field.
+                .trackTotalHits(t -> t.enabled(true))
+                .source(source -> source.filter(f -> f.includes(returned)));
+        if (request.cursor() == null) {
+            search.from((page - 1) * request.size());
+        } else {
+            search.searchAfter(Cursor.decode(request.cursor(), order));
+        }
+
+        var hits = execute(search.build(), request);
+        var rows = hits.hits();
+        return new SearchResponse(
+                rows.stream().map(hit -> hit.source()).toList(),
+                hits.total().value(),
+                rows.size() < request.size()
+                        ? null
+                        : Cursor.encode(order, rows.getLast().sort()));
+    }
+
+    private HitsMetadata<Map<String, Object>> execute(
+            org.opensearch.client.opensearch.core.SearchRequest search, SearchRequest request) throws IOException {
         @SuppressWarnings({"unchecked", "rawtypes"})
         var documents = (Class<Map<String, Object>>) (Class) Map.class;
-        var hits = client.search(
-                        s -> s.index(profile.index())
-                                .query(query)
-                                .sort(sort)
-                                .from((request.page() - 1) * request.size())
-                                .size(request.size())
-                                .trackTotalHits(t -> t.enabled(true))
-                                .source(source -> source.filter(f -> f.includes(returned))),
-                        documents)
-                .hits();
-        return new SearchResponse(
-                hits.hits().stream().map(hit -> hit.source()).toList(),
-                hits.total().value());
+        try {
+            return client.search(search, documents).hits();
+        } catch (OpenSearchException e) {
+            // Everything else in the request is already checked, so OpenSearch is rejecting altered cursor values.
+            if (request.cursor() != null && e.status() == 400) {
+                throw Cursor.invalid();
+            }
+            throw e;
+        }
+    }
+
+    /** Names the profile and sort, so that a cursor is only used where its values make sense. */
+    private static String order(SearchProfile profile, SearchRequest request) {
+        var sort = request.sort();
+        if (sort != null) {
+            return request.profile() + " " + sort.field() + " " + sort.direction();
+        }
+        return request.profile() + " "
+                + (StringUtils.hasText(request.text()) ? "_score" : profile.idField() + " " + Direction.ASC);
     }
 
     private static Query query(SearchProfile profile, SearchRequest request) {

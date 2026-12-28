@@ -87,7 +87,7 @@ as the tie-breaker. The default is the ID field, or best match first when
 |---|---|---|
 | Send | `page` and `size` | `cursor` and `size`, with the same criteria and sort |
 | Limit | `page * size` up to 10,000 | None |
-| `total` | Exact count | `null`, to avoid recounting for every batch |
+| `total` | Exact count | Exact count at that moment |
 | End | Short or empty page | `nextCursor` is `null` |
 
 - `size` is 1 to 1,000 and defaults to 20. `page` starts at 1.
@@ -150,7 +150,9 @@ Tested together on Java 25 on 2026-12-29:
 
 In that test, a cursor read 12,500 rows with none missing or repeated, and
 page-number paging past row 10,000 failed. OpenSearch also capped the total
-at 10,000 by default, so page-number searches must set `track_total_hits`.
+at 10,000 by default, so every search sets `track_total_hits`. Cursor
+searches need it too: with it turned off, OpenSearch 3.10.1 skipped 4,500 of
+10,500 rows when the sort field was empty in some of them.
 
 springdoc 3.2.1 is already in the project and is built on Spring Boot 4.2.0.
 
@@ -181,6 +183,7 @@ Each step ends with a passing build and its own tests.
    values and rows with an empty sort field, with none missing or repeated.
 6. **Prove it is generic.** Add a new profile in a test using YAML only.
    *Done when:* it is searchable with no change to main code.
+   *Done:* `SearchApiTests` and `CursorPagingTests` use such profiles.
 7. **Operations.** Timeouts, 503 and 504 responses, request metrics, trace
    propagation, and a README with run instructions. Logs never contain
    filter values.

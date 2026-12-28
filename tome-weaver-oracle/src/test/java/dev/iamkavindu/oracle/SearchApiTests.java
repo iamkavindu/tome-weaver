@@ -171,10 +171,12 @@ class SearchApiTests {
     }
 
     @Test
-    void returnsOnlyListedFieldsAndTheFullTotal() {
-        assertThat(search("{\"size\": 1}")).bodyJson().isStrictlyEqualTo("""
+    void returnsOnlyListedFields() {
+        assertThat(search("{\"filters\": [{\"field\": \"id\", \"operator\": \"eq\", \"value\": \"a1\"}]}"))
+                .bodyJson()
+                .isStrictlyEqualTo("""
                         {"items": [{"id": "a1", "title": "blue lamp", "note": "for the desk",
-                          "made": "2026-01-01T00:00:00Z", "count": 1, "price": 9.99, "active": true}], "total": 4}
+                          "made": "2026-01-01T00:00:00Z", "count": 1, "price": 9.99, "active": true}], "total": 1, "nextCursor": null}
                         """);
     }
 

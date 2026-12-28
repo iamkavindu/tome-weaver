@@ -24,14 +24,19 @@ record SearchRequest(
         @Valid @Schema(description = "Default: best match first when text is given, otherwise by ID")
         Sort sort,
 
-        @Min(1) @Schema(description = "page * size can be at most 10,000", defaultValue = "1")
+        @Min(1)
+        @Schema(description = "page * size can be at most 10,000. Cannot be combined with cursor", defaultValue = "1")
         Integer page,
+
+        @Schema(
+                description = "The nextCursor of the previous response, to read the next batch with no row limit. "
+                        + "Send the same search again with it")
+        String cursor,
 
         @Min(1) @Max(1000) @Schema(defaultValue = "20") Integer size) {
 
     SearchRequest {
         filters = filters == null ? List.of() : filters;
-        page = page == null ? 1 : page;
         size = size == null ? 20 : size;
     }
 
@@ -50,7 +55,12 @@ record SearchRequest(
     record Sort(
             @NotBlank @Schema(example = "createdAt") String field,
 
-            @Schema(defaultValue = "asc") Direction direction) {}
+            @Schema(defaultValue = "asc") Direction direction) {
+
+        Sort {
+            direction = direction == null ? Direction.ASC : direction;
+        }
+    }
 
     enum Direction {
         @JsonProperty("asc")

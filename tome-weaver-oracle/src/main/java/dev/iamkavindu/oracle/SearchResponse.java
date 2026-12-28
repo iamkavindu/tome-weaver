@@ -9,4 +9,9 @@ record SearchResponse(
         List<Map<String, Object>> items,
 
         @Schema(description = "Exact number of matching rows across all pages")
-        long total) {}
+        long total,
+
+        @Schema(
+                types = {"string", "null"},
+                description = "Send this as cursor to read the next batch. Null when there are no more rows")
+        String nextCursor) {}
