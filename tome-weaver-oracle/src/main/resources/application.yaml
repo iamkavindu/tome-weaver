@@ -14,10 +14,21 @@ management:
   endpoint:
     health:
       show-components: always
+  endpoints:
+    web:
+      exposure:
+        include: health, metrics
+  # Traces are sent once management.opentelemetry.tracing.export.otlp.endpoint is set. Metrics are read from
+  # /actuator/metrics, so nothing is pushed to a collector that is not there.
+  otlp:
+    metrics:
+      export:
+        enabled: false
 
 oracle:
   opensearch:
     url: http://localhost:9200
+    timeout: 10s
   # Sample data types. Adding one needs only a profile here and its index; see docs/07.
   profiles:
     orders:

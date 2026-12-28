@@ -96,6 +96,8 @@ as the tie-breaker. The default is the ID field, or best match first when
   cursor used with a different profile or sort is rejected. Callers must
   treat it as opaque.
 - Oracle stores nothing between calls, so repeating a request is safe.
+- If OpenSearch can only answer from part of an index, the search fails rather
+  than returning incomplete results.
 - Data is live. To read a full result set, sort by the ID field: it never
   changes, so a row is not repeated or missed because it moved. Rows added,
   changed or deleted during the read may or may not appear.

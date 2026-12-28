@@ -5,6 +5,7 @@ import static org.opensearch.client.opensearch._types.query_dsl.Operator.And;
 import dev.iamkavindu.oracle.SearchRequest.Direction;
 import dev.iamkavindu.oracle.SearchRequest.Filter;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -21,11 +22,16 @@ import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.query_dsl.TextQueryType;
 import org.opensearch.client.opensearch.core.SearchRequest.Builder;
 import org.opensearch.client.opensearch.core.search.HitsMetadata;
+import org.opensearch.client.transport.httpclient5.ResponseException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 @Service
 class SearchService {
+
+    private static final Logger log = LoggerFactory.getLogger(SearchService.class);
 
     /** OpenSearch's default index.max_result_window. */
     private static final int MAX_ROWS = 10_000;
@@ -68,6 +74,8 @@ class SearchService {
                 .size(request.size())
                 // Cursors need it too: without it, OpenSearch 3.10.1 silently skips rows with an empty sort field.
                 .trackTotalHits(t -> t.enabled(true))
+                // Fail instead of returning only the rows from the shards that answered.
+                .allowPartialSearchResults(false)
                 .source(source -> source.filter(f -> f.includes(returned)));
         if (request.cursor() == null) {
             search.from((page - 1) * request.size());
@@ -89,15 +97,52 @@ class SearchService {
             org.opensearch.client.opensearch.core.SearchRequest search, SearchRequest request) throws IOException {
         @SuppressWarnings({"unchecked", "rawtypes"})
         var documents = (Class<Map<String, Object>>) (Class) Map.class;
+        long start = System.nanoTime();
         try {
-            return client.search(search, documents).hits();
+            var hits = client.search(search, documents).hits();
+            // Never log filter values or text: they can hold personal data.
+            log.info(
+                    "Searched profile={} filters={} text={} cursor={} rows={} total={} ms={}",
+                    request.profile(),
+                    request.filters().size(),
+                    StringUtils.hasText(request.text()),
+                    request.cursor() != null,
+                    hits.hits().size(),
+                    hits.total().value(),
+                    (System.nanoTime() - start) / 1_000_000);
+            return hits;
         } catch (OpenSearchException e) {
             // Everything else in the request is already checked, so OpenSearch is rejecting altered cursor values.
             if (request.cursor() != null && e.status() == 400) {
                 throw Cursor.invalid();
             }
+            if (isTemporary(e.status())) {
+                throw unavailable(request, e);
+            }
             throw e;
+        } catch (ResponseException e) {
+            if (isTemporary(e.status())) {
+                throw unavailable(request, e);
+            }
+            throw e;
+        } catch (SocketTimeoutException e) {
+            log.warn("Search timed out profile={}: {}", request.profile(), e.toString());
+            throw SearchFailedException.timeout(e);
+        } catch (IOException e) {
+            throw unavailable(request, e);
         }
+    }
+
+    private static boolean isTemporary(int status) {
+        return status == 429 || status == 502 || status == 503 || status == 504;
+    }
+
+    private static SearchFailedException unavailable(SearchRequest request, Exception e) {
+        log.warn(
+                "OpenSearch unavailable profile={}: {}",
+                request.profile(),
+                e.getClass().getSimpleName());
+        return SearchFailedException.unavailable(e);
     }
 
     /** Names the profile and sort, so that a cursor is only used where its values make sense. */
