@@ -1,0 +1,7 @@
+# Loads the sample data and exits: no web server.
+spring:
+  main:
+    web-application-type: none
+
+seed:
+  orders: 1000000

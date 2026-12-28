@@ -1,3 +1,68 @@
 spring:
   application:
     name: tome-weaver-oracle
+  mvc:
+    # Devtools turns this on, and the messages can contain search values.
+    log-resolved-exception: false
+  jackson:
+    deserialization:
+      # A misspelled "filters" must fail, not silently return everything.
+      fail-on-unknown-properties: true
+
+server:
+  # No login (ADR 014), so only this machine can connect unless overridden.
+  address: 127.0.0.1
+
+management:
+  endpoint:
+    health:
+      # Safe because oracle is only reachable on a private network (ADR 014).
+      show-details: always
+  endpoints:
+    web:
+      exposure:
+        include: health, metrics
+  # Traces are sent once management.opentelemetry.tracing.export.otlp.endpoint is set. Metrics are read from
+  # /actuator/metrics, so nothing is pushed to a collector that is not there.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+oracle:
+  opensearch:
+    url: http://localhost:9200
+    timeout: 10s
+    max-connections: 50
+  # Sample data types. Adding one needs only a profile here and its index; see docs/07.
+  profiles:
+    orders:
+      index: orders
+      id-field: orderId
+      fields:
+        orderId: { type: keyword, operators: [eq, in, prefix], sortable: true }
+        customerId: { type: keyword, operators: [eq, in] }
+        status: { type: keyword, operators: [eq, in], sortable: true }
+        createdAt: { type: date, operators: [gt, gte, lt, lte], sortable: true }
+        total: { type: decimal, operators: [gt, gte, lt, lte], sortable: true }
+        notes: { type: text }
+    customers:
+      index: customers
+      id-field: customerId
+      fields:
+        customerId: { type: keyword, operators: [eq, in, prefix], sortable: true }
+        name: { type: text }
+        email: { type: keyword, operators: [eq, prefix], sortable: true }
+        country: { type: keyword, operators: [eq, in], sortable: true }
+        active: { type: boolean, operators: [eq] }
+        registeredAt: { type: date, operators: [gt, gte, lt, lte], sortable: true }
+    items:
+      index: items
+      id-field: itemId
+      fields:
+        itemId: { type: keyword, operators: [eq, in, prefix], sortable: true }
+        name: { type: text }
+        description: { type: text }
+        category: { type: keyword, operators: [eq, in], sortable: true }
+        price: { type: decimal, operators: [gt, gte, lt, lte], sortable: true }
+        stock: { type: integer, operators: [eq, gt, gte, lt, lte], sortable: true }
