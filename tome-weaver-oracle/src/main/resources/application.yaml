@@ -1,3 +1,16 @@
 spring:
   application:
     name: tome-weaver-oracle
+
+server:
+  # No login (ADR 014), so only this machine can connect unless overridden.
+  address: 127.0.0.1
+
+management:
+  endpoint:
+    health:
+      show-components: always
+
+oracle:
+  opensearch:
+    url: http://localhost:9200
