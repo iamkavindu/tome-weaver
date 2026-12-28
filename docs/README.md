@@ -26,6 +26,10 @@ asynchronous export of large result sets to CSV.
     performance, observability, operational considerations, risks, and
     architecture decision records.
 
+7.  **07-oracle-build-plan.md** --- API contract, search profiles, and
+    build steps for the Search Application (`tome-weaver-oracle`). It
+    takes precedence over documents 01--06 where they differ.
+
 ### How to read this pack
 
 Read documents 01--04 to understand the target system. Document 05 is

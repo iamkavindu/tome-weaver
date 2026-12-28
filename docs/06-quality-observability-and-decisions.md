@@ -233,11 +233,14 @@ states.
 Decision: Worker loads export details from PostgreSQL. Reason: Keep job
 payload small and maintain one authoritative criteria snapshot.
 
-### ADR 008 --- PIT and search_after for export traversal
+### ADR 008 --- Cursor paging over live data for large results
 
-Decision: Use an independent PIT and search_after cursor for each
-export. Reason: Avoid deep-offset pagination and provide stable
-traversal during a single export attempt.
+Decision: Read large results with a search_after cursor sorted by a
+unique, unchanging ID, without a PIT. This replaces the earlier decision
+to use a PIT for each export. Reason: Avoid deep-offset pagination while
+keeping the Search Application stateless and unaware of exports. Exports
+only need the data available when the job runs. Consequence: Records
+added, changed or deleted during a read may or may not appear.
 
 ### ADR 009 --- Streaming CSV to private S3
 
@@ -262,6 +265,18 @@ enqueue-after-commit gap without prematurely expanding infrastructure.
 Decision: Use Docker Compose for local development and initial
 demonstrations. Reason: Validate multi-process and multi-worker behavior
 without requiring a cluster platform.
+
+### ADR 013 --- Search types defined by configuration
+
+Decision: Define each searchable data type as a YAML search profile.
+Reason: Keep the Search Application generic, so a new type needs no Java
+code. See document 07.
+
+### ADR 014 --- No user identity in the Search Application
+
+Decision: The Search Application has no JWT or user identity, and every
+user can search all records. Reason: The project showcases report
+exporting. Consequence: It must only be reachable on a private network.
 
 ## 6.8 Explicit non-goals
 

@@ -1,5 +1,9 @@
 # 2. Search Architecture and Integration
 
+> Document 07 takes precedence over this one. In particular, the PIT
+> lifecycle and separate export operations in 2.5--2.9 are replaced by
+> cursor paging on the single search endpoint (ADR 008).
+
 ## 2.1 Boundary and ownership
 
 The primary application must not need to understand OpenSearch indexes,
