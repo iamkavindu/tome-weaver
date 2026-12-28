@@ -9,5 +9,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "oracle", ignoreUnknownFields = false)
 record OracleProperties(OpenSearch opensearch, Map<String, SearchProfile> profiles) {
 
-    record OpenSearch(String url, @DefaultValue("10s") Duration timeout) {}
+    record OpenSearch(
+            String url,
+            @DefaultValue("10s") Duration timeout,
+            @DefaultValue("50") int maxConnections) {}
 }

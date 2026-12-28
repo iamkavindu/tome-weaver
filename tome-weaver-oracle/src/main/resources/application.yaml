@@ -1,6 +1,9 @@
 spring:
   application:
     name: tome-weaver-oracle
+  mvc:
+    # Devtools turns this on, and the messages can contain search values.
+    log-resolved-exception: false
   jackson:
     deserialization:
       # A misspelled "filters" must fail, not silently return everything.
@@ -13,7 +16,8 @@ server:
 management:
   endpoint:
     health:
-      show-components: always
+      # Safe because oracle is only reachable on a private network (ADR 014).
+      show-details: always
   endpoints:
     web:
       exposure:
@@ -29,6 +33,7 @@ oracle:
   opensearch:
     url: http://localhost:9200
     timeout: 10s
+    max-connections: 50
   # Sample data types. Adding one needs only a profile here and its index; see docs/07.
   profiles:
     orders:

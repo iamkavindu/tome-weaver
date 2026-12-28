@@ -1,6 +1,8 @@
 package dev.iamkavindu.oracle;
 
 import java.net.URISyntaxException;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.util.Timeout;
 import org.opensearch.client.opensearch.OpenSearchClient;
@@ -14,14 +16,24 @@ import org.springframework.context.annotation.Configuration;
 @EnableConfigurationProperties(OracleProperties.class)
 class OpenSearchConfiguration {
 
+    private static final Timeout ONE_SECOND = Timeout.ofSeconds(1);
+
     // A bean of its own so Spring closes the connections on shutdown; the client has no close method.
     @Bean
     OpenSearchTransport openSearchTransport(OracleProperties properties) throws URISyntaxException {
         var timeout = Timeout.of(properties.opensearch().timeout());
+        int max = properties.opensearch().maxConnections();
+        var connections = PoolingAsyncClientConnectionManagerBuilder.create()
+                .setMaxConnPerRoute(max)
+                .setMaxConnTotal(max)
+                .setDefaultConnectionConfig(
+                        ConnectionConfig.custom().setConnectTimeout(ONE_SECOND).build())
+                .build();
         return ApacheHttpClient5TransportBuilder.builder(
                         HttpHost.create(properties.opensearch().url()))
                 .setRequestConfigCallback(
-                        config -> config.setConnectionRequestTimeout(timeout).setResponseTimeout(timeout))
+                        config -> config.setConnectionRequestTimeout(ONE_SECOND).setResponseTimeout(timeout))
+                .setHttpClientConfigCallback(http -> http.setConnectionManager(connections))
                 .build();
     }
 

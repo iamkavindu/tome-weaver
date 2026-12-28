@@ -27,7 +27,7 @@ curl localhost:8080/api/v1/search -H 'Content-Type: application/json' -d '{
 |---|---|
 | `/swagger-ui.html` | API documentation you can try out |
 | `/v3/api-docs` | The OpenAPI spec |
-| `/actuator/health` | Whether oracle can reach OpenSearch |
+| `/actuator/health` | Whether oracle can reach OpenSearch, and whether each profile matches its index |
 | `/actuator/metrics/http.server.requests` | Request counts and times |
 
 ## Read a large result set
@@ -45,7 +45,11 @@ On a 503 or 504, wait and send the same request again.
 1. Create the index in OpenSearch, with an alias. Map `keyword` fields as
    `keyword`, not `text`.
 2. Add a profile under `oracle.profiles` in `application.yaml`.
+   Write field names with dots or special characters in brackets, such as
+   `"[address.city]"` or `"[@timestamp]"`.
 3. Restart oracle. It refuses to start if the profile is invalid.
+4. Open `/actuator/health`. `profileCheck` lists any field that does not match
+   the index.
 
 ## Settings
 
@@ -53,6 +57,7 @@ On a 503 or 504, wait and send the same request again.
 |---|---|---|
 | `oracle.opensearch.url` | `http://localhost:9200` | Where OpenSearch is |
 | `oracle.opensearch.timeout` | `10s` | How long to wait before a 504 |
+| `oracle.opensearch.max-connections` | `50` | Searches that can run at once. Others wait for a free connection, and can get a 503 after up to the timeout above |
 | `server.address` | `127.0.0.1` | Oracle has no login, so only this machine can connect |
 | `seed.orders` | `1000000` | Number of sample orders |
 | `management.opentelemetry.tracing.export.otlp.endpoint` | not set | Where to send traces |

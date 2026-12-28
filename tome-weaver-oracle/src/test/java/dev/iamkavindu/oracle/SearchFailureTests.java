@@ -5,7 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,11 +29,26 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /** Uses a fake OpenSearch, because a real one cannot be told to fail in a particular way. */
-@SpringBootTest(properties = "oracle.opensearch.timeout=300ms")
+@SpringBootTest(properties = {"oracle.opensearch.timeout=300ms", "oracle.opensearch.max-connections=2"})
 @AutoConfigureMockMvc
 @AutoConfigureTracing
 @ExtendWith(OutputCaptureExtension.class)
 class SearchFailureTests {
+
+    private static final String ORDERS_FIELDS = "{\"orders\": {\"mappings\": {"
+            + Map.of(
+                            "orderId", "keyword",
+                            "customerId", "keyword",
+                            "status", "keyword",
+                            "createdAt", "date",
+                            "total", "double",
+                            "notes", "text")
+                    .entrySet()
+                    .stream()
+                    .map(field -> "\"%1$s\": {\"full_name\": \"%1$s\", \"mapping\": {\"%1$s\": {\"type\": \"%2$s\"}}}"
+                            .formatted(field.getKey(), field.getValue()))
+                    .collect(Collectors.joining(", "))
+            + "}}}";
 
     private static final HttpServer openSearch = start();
     private static volatile int status;
@@ -44,6 +64,14 @@ class SearchFailureTests {
             var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
             server.createContext("/", exchange -> {
+                if (exchange.getRequestURI().getPath().contains("/_mapping/field/")) {
+                    exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, 0);
+                    try (var response = exchange.getResponseBody()) {
+                        response.write(ORDERS_FIELDS.getBytes());
+                    }
+                    return;
+                }
                 query = exchange.getRequestURI().getQuery();
                 try {
                     Thread.sleep(delay);
@@ -92,6 +120,23 @@ class SearchFailureTests {
                     .extractingPath("$.type")
                     .isEqualTo(
                             "urn:tome-weaver:problem:" + (expected == 504 ? "search-timeout" : "search-unavailable"));
+        }
+    }
+
+    @Test
+    void reportsBusyConnectionsAsTemporary() throws Exception {
+        status = 200;
+        body = "{}";
+        delay = 2000;
+
+        try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var searches = Collections.nCopies(
+                    20, (Callable<Integer>) () -> search().getResponse().getStatus());
+            var statuses = new HashSet<Integer>();
+            for (var search : callers.invokeAll(searches)) {
+                statuses.add(search.get());
+            }
+            assertThat(statuses).containsExactlyInAnyOrder(503, 504);
         }
     }
 

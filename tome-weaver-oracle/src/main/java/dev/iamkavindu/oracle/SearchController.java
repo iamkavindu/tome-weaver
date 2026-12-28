@@ -7,7 +7,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
-import java.io.IOException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,6 +33,13 @@ class SearchController {
                             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                             schema = @Schema(implementation = ProblemDetailsAdvice.InvalidSearchProblem.class)))
     @ApiResponse(
+            responseCode = "500",
+            description = "Oracle or OpenSearch is misconfigured. Do not retry",
+            content =
+                    @Content(
+                            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(
             responseCode = "503",
             description = "OpenSearch is unavailable. Retry later",
             content =
@@ -51,7 +57,7 @@ class SearchController {
             path = "/api/v1/search",
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    SearchResponse search(@Valid @RequestBody SearchRequest request) throws IOException {
+    SearchResponse search(@Valid @RequestBody SearchRequest request) {
         return service.search(request);
     }
 }

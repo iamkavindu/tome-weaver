@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -13,6 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.Refresh;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -45,6 +48,23 @@ import org.springframework.test.web.servlet.assertj.MvcTestResult;
             "oracle.profiles.things.fields.hidden.type=keyword",
             "oracle.profiles.things.fields.hidden.operators=eq",
             "oracle.profiles.things.fields.hidden.returned=false",
+            "oracle.profiles.things.fields.extra.type=text",
+            "oracle.profiles.moments.index=moments",
+            "oracle.profiles.moments.id-field=id",
+            "oracle.profiles.moments.fields.id.type=keyword",
+            "oracle.profiles.moments.fields.id.sortable=true",
+            "oracle.profiles.moments.fields.at.type=date",
+            "oracle.profiles.moments.fields.at.operators=eq,in,gt,gte,lt,lte",
+            "oracle.profiles.wrong.index=moments",
+            "oracle.profiles.wrong.id-field=id",
+            "oracle.profiles.wrong.fields.id.type=keyword",
+            "oracle.profiles.wrong.fields.id.sortable=true",
+            "oracle.profiles.wrong.fields.at.type=keyword",
+            "oracle.profiles.wrong.fields.nope.type=keyword",
+            "oracle.profiles.gone.index=gone",
+            "oracle.profiles.gone.id-field=id",
+            "oracle.profiles.gone.fields.id.type=keyword",
+            "oracle.profiles.gone.fields.id.sortable=true",
             "oracle.profiles.plain.index=things",
             "oracle.profiles.plain.id-field=id",
             "oracle.profiles.plain.fields.id.type=keyword",
@@ -60,7 +80,16 @@ class SearchApiTests {
         client.indices()
                 .create(c -> c.index("things")
                         .mappings(m -> m.properties("id", p -> p.keyword(k -> k))
-                                .properties("hidden", p -> p.keyword(k -> k))));
+                                .properties("hidden", p -> p.keyword(k -> k))
+                                .properties("extra", p -> p.text(t -> t))));
+        client.indices()
+                .create(c -> c.index("moments")
+                        .mappings(
+                                m -> m.properties("id", p -> p.keyword(k -> k)).properties("at", p -> p.date(d -> d))));
+        for (var at : List.of("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.500Z", "2026-01-01T00:00:01Z")) {
+            client.index(
+                    i -> i.index("moments").document(Map.of("id", at, "at", at)).refresh(Refresh.True));
+        }
         var documents = List.of(
                 Map.of(
                         "id",
@@ -235,6 +264,52 @@ class SearchApiTests {
     @Test
     void allowsTheLastPageWithinTheLimit() {
         assertThat(search("{\"page\": 500, \"size\": 20}")).hasStatusOk();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"eq, 1", "gt, 2", "gte, 3", "lt, 0", "lte, 1"})
+    void comparesDatesToTheMillisecond(String operator, int rows) {
+        for (var date : List.of("2026-01-01T00:00:00Z", "2026-01-01T00:00:00.000Z")) {
+            assertThat(search("""
+                                    {"profile": "moments", "filters": [{"field": "at", "operator": "%s", "value": "%s"}]}
+                                    """.formatted(operator, date)))
+                    .bodyJson()
+                    .extractingPath("$.total")
+                    .isEqualTo(rows);
+        }
+    }
+
+    @Test
+    void rejectsSearchesTooLargeForOpenSearch() {
+        var words = IntStream.range(0, 500)
+                .mapToObj(n -> Character.toString(0x4e00 + n))
+                .collect(Collectors.joining());
+
+        assertThat(search("{\"text\": \"" + words + "\"}"))
+                .hasStatus(400)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
+    void refusesProfilesThatDoNotMatchTheirIndex(@Autowired ProfileCheck check) {
+        for (var profile : List.of("wrong", "gone")) {
+            assertThat(search("{\"profile\": \"" + profile + "\"}"))
+                    .hasStatus(500)
+                    .bodyJson()
+                    .extractingPath("$.type")
+                    .isEqualTo("urn:tome-weaver:problem:search-failed");
+        }
+
+        var health = check.health();
+        assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+        assertThat(health.getDetails())
+                .containsEntry("gone", List.of("index 'gone' does not exist"))
+                .containsEntry(
+                        "wrong",
+                        List.of(
+                                "field 'at' is KEYWORD here but [date] in the index",
+                                "field 'nope' is not in the index"))
+                .doesNotContainKeys("things", "moments");
     }
 
     /** Uses the "things" profile unless the search names another. */

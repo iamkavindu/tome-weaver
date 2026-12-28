@@ -13,8 +13,8 @@ record SearchProfile(String index, String idField, Map<String, Field> fields) {
         Assert.notEmpty(fields, "fields is required");
         var id = fields.get(idField);
         Assert.isTrue(
-                id != null && id.type() == FieldType.KEYWORD && id.sortable() && id.returned(),
-                () -> "id-field '" + idField + "' must name a sortable, returned keyword field");
+                id != null && id.type() == FieldType.KEYWORD && id.sortable(),
+                () -> "id-field '" + idField + "' must name a sortable keyword field");
     }
 
     record Field(
@@ -29,6 +29,7 @@ record SearchProfile(String index, String idField, Map<String, Field> fields) {
                     type.operators.containsAll(operators),
                     () -> type + " fields allow only the operators " + type.operators + ", not " + operators);
             Assert.isTrue(type != FieldType.TEXT || !sortable, "TEXT fields cannot be sortable");
+            Assert.isTrue(returned || !sortable, "sortable fields must be returned: cursors contain their values");
         }
     }
 }

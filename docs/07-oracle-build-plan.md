@@ -70,12 +70,15 @@ filters must match. `v1` in the path is the criteria version core stores.
 
 **Operators.** `eq`, `in`, `prefix`, `gt`, `gte`, `lt`, `lte`. A range is two
 filters. `value` is a list for `in` and a single value for the rest. Dates
-need a time and an offset, such as `2026-01-01T00:00:00Z`.
+need a time and an offset, such as `2026-01-01T00:00:00Z`, and are compared
+to the millisecond.
 
 **Text.** Every word must appear, but the words may be in different text
 fields.
 
-**Limits.** 50 filters, 1,000 values for `in`, and 500 characters of text.
+**Limits.** 50 filters, 1,000 values for `in`, and 500 characters of text. A
+search within these limits can still be too large for OpenSearch, which gives
+a 400.
 
 **Sort.** Only fields marked sortable. The profile's ID field is always added
 as the tie-breaker. The default is the ID field, or best match first when
@@ -92,9 +95,11 @@ as the tie-breaker. The default is the ID field, or best match first when
 
 - `size` is 1 to 1,000 and defaults to 20. `page` starts at 1.
 - Sending both `page` and `cursor` is an error.
-- The cursor holds the last row's sort values, the profile and the sort. A
-  cursor used with a different profile or sort is rejected. Callers must
-  treat it as opaque.
+- The cursor holds the last row's sort values and a fingerprint of the search.
+  A cursor used with a different profile, filters, text or sort is rejected.
+  Callers must treat it as opaque.
+- Every row needs an ID, and no two rows may share one. Otherwise a cursor can
+  skip rows, and oracle cannot detect it.
 - Oracle stores nothing between calls, so repeating a request is safe.
 - If OpenSearch can only answer from part of an index, the search fails rather
   than returning incomplete results.
@@ -109,7 +114,8 @@ are rejected, so a misspelled `filters` cannot return everything.
 | Status | When | Retry? |
 |---|---|---|
 | 400 | Unknown profile or field, operator not allowed, bad value, bad cursor, page too deep | No |
-| 503 | OpenSearch unavailable | Yes |
+| 500 | A profile does not match its index, or OpenSearch failed | No |
+| 503 | OpenSearch unavailable, or all connections busy | Yes |
 | 504 | OpenSearch timed out | Yes |
 
 ## 7.4 Search profiles
@@ -135,6 +141,10 @@ oracle:
   profile are never returned or searchable.
 - Oracle refuses to start if a profile is invalid, for example when the ID
   field is not a sortable, returned keyword or a `text` field has a range operator.
+
+- Sortable fields must be returned, because cursors contain their values.
+- Oracle compares a profile with its index on first use and in the health
+  check. A mismatch gives a 500 instead of wrong or empty results.
 
 Adding a data type means adding a profile and creating its index. It needs
 no Java code.

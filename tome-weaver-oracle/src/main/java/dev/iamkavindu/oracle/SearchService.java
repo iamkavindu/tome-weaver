@@ -9,11 +9,16 @@ import java.net.SocketTimeoutException;
 import java.time.DateTimeException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeoutException;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.ErrorCause;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.SortOptions;
@@ -38,15 +43,22 @@ class SearchService {
 
     private static final int MAX_IN_VALUES = 1_000;
 
+    /** Always with milliseconds: OpenSearch rounds a date without them to the end of its second for gt, lte and eq. */
+    private static final DateTimeFormatter MILLISECONDS = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'");
+
     private final OpenSearchClient client;
     private final Map<String, SearchProfile> profiles;
+    private final ProfileCheck profileCheck;
+    /** Profiles that matched their index on first use. Later changes show up in the health check. */
+    private final Set<String> checked = ConcurrentHashMap.newKeySet();
 
-    SearchService(OpenSearchClient client, OracleProperties properties) {
+    SearchService(OpenSearchClient client, OracleProperties properties, ProfileCheck profileCheck) {
         this.client = client;
+        this.profileCheck = profileCheck;
         this.profiles = properties.profiles();
     }
 
-    SearchResponse search(SearchRequest request) throws IOException {
+    SearchResponse search(SearchRequest request) {
         var profile = profiles.get(request.profile());
         if (profile == null) {
             throw new InvalidSearchException("profile", "unknown profile");
@@ -66,7 +78,7 @@ class SearchService {
                 .map(Map.Entry::getKey)
                 .toList();
 
-        var order = order(profile, request);
+        var fingerprint = Cursor.fingerprint(profile.index(), query, sort);
         var search = new Builder()
                 .index(profile.index())
                 .query(query)
@@ -80,25 +92,33 @@ class SearchService {
         if (request.cursor() == null) {
             search.from((page - 1) * request.size());
         } else {
-            search.searchAfter(Cursor.decode(request.cursor(), order));
+            search.searchAfter(Cursor.decode(request.cursor(), fingerprint));
         }
 
-        var hits = execute(search.build(), request);
+        var hits = execute(search.build(), profile, request);
         var rows = hits.hits();
         return new SearchResponse(
                 rows.stream().map(hit -> hit.source()).toList(),
                 hits.total().value(),
                 rows.size() < request.size()
                         ? null
-                        : Cursor.encode(order, rows.getLast().sort()));
+                        : Cursor.encode(fingerprint, rows.getLast().sort()));
     }
 
     private HitsMetadata<Map<String, Object>> execute(
-            org.opensearch.client.opensearch.core.SearchRequest search, SearchRequest request) throws IOException {
+            org.opensearch.client.opensearch.core.SearchRequest search, SearchProfile profile, SearchRequest request) {
         @SuppressWarnings({"unchecked", "rawtypes"})
         var documents = (Class<Map<String, Object>>) (Class) Map.class;
         long start = System.nanoTime();
         try {
+            if (!checked.contains(request.profile())) {
+                var problems = profileCheck.problems(profile);
+                if (!problems.isEmpty()) {
+                    log.error("Profile {} does not match its index: {}", request.profile(), problems);
+                    throw SearchFailedException.failed(null);
+                }
+                checked.add(request.profile());
+            }
             var hits = client.search(search, documents).hits();
             // Never log filter values or text: they can hold personal data.
             log.info(
@@ -112,29 +132,43 @@ class SearchService {
                     (System.nanoTime() - start) / 1_000_000);
             return hits;
         } catch (OpenSearchException e) {
-            // Everything else in the request is already checked, so OpenSearch is rejecting altered cursor values.
-            if (request.cursor() != null && e.status() == 400) {
-                throw Cursor.invalid();
-            }
-            if (isTemporary(e.status())) {
-                throw unavailable(request, e);
-            }
-            throw e;
+            throw failure(request, e.status(), e);
         } catch (ResponseException e) {
-            if (isTemporary(e.status())) {
-                throw unavailable(request, e);
-            }
-            throw e;
+            throw failure(request, e.status(), e);
         } catch (SocketTimeoutException e) {
             log.warn("Search timed out profile={}: {}", request.profile(), e.toString());
             throw SearchFailedException.timeout(e);
         } catch (IOException e) {
             throw unavailable(request, e);
+        } catch (RuntimeException e) {
+            // How the client reports that every connection stayed busy.
+            throw e.getCause() instanceof TimeoutException busy ? unavailable(request, busy) : e;
         }
     }
 
-    private static boolean isTemporary(int status) {
-        return status == 429 || status == 502 || status == 503 || status == 504;
+    private static RuntimeException failure(SearchRequest request, int status, Exception e) {
+        return switch (status) {
+            case 429, 502, 503, 504 -> unavailable(request, e);
+            case 400 -> {
+                // The reason itself can quote search values, so only its type is logged.
+                log.warn("OpenSearch rejected a search profile={}: {}", request.profile(), errorTypes(e));
+                // A cursor only fits a search that already worked, so its own values must have been altered.
+                yield request.cursor() != null
+                        ? Cursor.invalid()
+                        : new InvalidSearchException(
+                                "", "the search is too large, or a value is out of range for its field");
+            }
+            default -> {
+                log.error("Search failed profile={}", request.profile(), e);
+                yield SearchFailedException.failed(e);
+            }
+        };
+    }
+
+    private static List<String> errorTypes(Exception e) {
+        return e instanceof OpenSearchException rejected
+                ? rejected.error().rootCause().stream().map(ErrorCause::type).toList()
+                : List.of();
     }
 
     private static SearchFailedException unavailable(SearchRequest request, Exception e) {
@@ -143,16 +177,6 @@ class SearchService {
                 request.profile(),
                 e.getClass().getSimpleName());
         return SearchFailedException.unavailable(e);
-    }
-
-    /** Names the profile and sort, so that a cursor is only used where its values make sense. */
-    private static String order(SearchProfile profile, SearchRequest request) {
-        var sort = request.sort();
-        if (sort != null) {
-            return request.profile() + " " + sort.field() + " " + sort.direction();
-        }
-        return request.profile() + " "
-                + (StringUtils.hasText(request.text()) ? "_score" : profile.idField() + " " + Direction.ASC);
     }
 
     private static Query query(SearchProfile profile, SearchRequest request) {
@@ -249,7 +273,7 @@ class SearchService {
         try {
             var date = OffsetDateTime.parse((String) value).withOffsetSameInstant(ZoneOffset.UTC);
             if (date.getYear() >= 0 && date.getYear() <= 9999) {
-                return date.toInstant().toString();
+                return MILLISECONDS.format(date);
             }
         } catch (DateTimeException | ClassCastException | NullPointerException e) {
             // Reported below.

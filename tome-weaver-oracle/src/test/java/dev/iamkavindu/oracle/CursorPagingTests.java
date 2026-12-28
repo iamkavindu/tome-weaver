@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,6 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
             "oracle.profiles.rows.fields.id.sortable=true",
             "oracle.profiles.rows.fields.word.type=keyword",
             "oracle.profiles.rows.fields.word.sortable=true",
+            "oracle.profiles.rows.fields.word.operators=eq",
             "oracle.profiles.rows.fields.whole.type=integer",
             "oracle.profiles.rows.fields.whole.sortable=true",
             "oracle.profiles.rows.fields.decimal.type=decimal",
@@ -122,15 +124,17 @@ class CursorPagingTests {
         assertError("cursor", search("rows", cursor("nonsense!"), 400));
         assertError("cursor", search("rows", cursor(""), 400));
         assertError("cursor", search("rows", cursor(encode("null")), 400));
-        assertError("cursor", search("rows", cursor(encode("{\"order\": \"rows id ASC\"}")), 400));
-        assertError("cursor", search("rows", cursor(encode("{\"order\": \"rows id ASC\", \"after\": []}")), 400));
-        assertError("cursor", search("rows", cursor(encode("{\"order\": \"rows id ASC\", \"after\": [{}]}")), 400));
+        var decoded = new String(Base64.getUrlDecoder().decode(byId));
+        var start = decoded.substring(0, decoded.indexOf("\"after\""));
+        for (var altered : List.of("\"other\": 1}", "\"after\": []}", "\"after\": [{}]}")) {
+            assertError("cursor", search("rows", cursor(encode(start + altered)), 400));
+        }
+        assertError("cursor", search("rows", ", \"text\": \"blue\"" + cursor(byId), 400));
         assertError(
                 "cursor",
                 search(
                         "rows",
-                        ", \"sort\": {\"field\": \"whole\"}"
-                                + cursor(encode("{\"order\": \"rows whole ASC\", \"after\": [\"x\", \"y\"]}")),
+                        ", \"filters\": [{\"field\": \"word\", \"operator\": \"eq\", \"value\": \"a\"}]" + cursor(byId),
                         400));
         assertError("cursor", search("rows", ", \"sort\": {\"field\": \"word\"}" + cursor(byId), 400));
         assertError("cursor", search("orders", cursor(byId), 400));

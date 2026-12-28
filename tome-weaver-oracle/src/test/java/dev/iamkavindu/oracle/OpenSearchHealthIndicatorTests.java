@@ -26,7 +26,7 @@ class OpenSearchHealthIndicatorTests {
     void downWhenOpenSearchIsUnreachable() throws Exception {
         var configuration = new OpenSearchConfiguration();
         var properties = new OracleProperties(
-                new OracleProperties.OpenSearch("http://localhost:1", Duration.ofSeconds(1)), Map.of());
+                new OracleProperties.OpenSearch("http://localhost:1", Duration.ofSeconds(1), 1), Map.of());
         try (var transport = configuration.openSearchTransport(properties)) {
             var unreachable = new OpenSearchHealthIndicator(configuration.openSearchClient(transport));
             assertThat(unreachable.health().getStatus()).isEqualTo(Status.DOWN);
