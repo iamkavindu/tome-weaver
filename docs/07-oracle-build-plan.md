@@ -69,7 +69,13 @@ part core saves with an export. `filters` and `text` are optional. All
 filters must match. `v1` in the path is the criteria version core stores.
 
 **Operators.** `eq`, `in`, `prefix`, `gt`, `gte`, `lt`, `lte`. A range is two
-filters. `value` is a list for `in` and a single value for the rest.
+filters. `value` is a list for `in` and a single value for the rest. Dates
+need a time and an offset, such as `2026-01-01T00:00:00Z`.
+
+**Text.** Every word must appear, but the words may be in different text
+fields.
+
+**Limits.** 50 filters, 1,000 values for `in`, and 500 characters of text.
 
 **Sort.** Only fields marked sortable. The profile's ID field is always added
 as the tie-breaker. The default is the ID field, or best match first when
@@ -94,7 +100,9 @@ as the tie-breaker. The default is the ID field, or best match first when
   changes, so a row is not repeated or missed because it moved. Rows added,
   changed or deleted during the read may or may not appear.
 
-**Errors.** Each has a stable `type`, and field errors name the field.
+**Errors.** Each has a stable `type`. A 400 also has an `errors` list, where
+each entry names the field, such as `filters[0].value`. Unknown properties
+are rejected, so a misspelled `filters` cannot return everything.
 
 | Status | When | Retry? |
 |---|---|---|
@@ -124,7 +132,7 @@ oracle:
 - Fields are returned unless `returned: false`. Fields missing from the
   profile are never returned or searchable.
 - Oracle refuses to start if a profile is invalid, for example when the ID
-  field is not a sortable keyword or a `text` field has a range operator.
+  field is not a sortable, returned keyword or a `text` field has a range operator.
 
 Adding a data type means adding a profile and creating its index. It needs
 no Java code.

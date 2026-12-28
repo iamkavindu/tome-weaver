@@ -1,6 +1,10 @@
 spring:
   application:
     name: tome-weaver-oracle
+  jackson:
+    deserialization:
+      # A misspelled "filters" must fail, not silently return everything.
+      fail-on-unknown-properties: true
 
 server:
   # No login (ADR 014), so only this machine can connect unless overridden.

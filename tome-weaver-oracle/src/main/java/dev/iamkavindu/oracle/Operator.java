@@ -1,5 +1,8 @@
 package dev.iamkavindu.oracle;
 
+import com.fasterxml.jackson.annotation.JsonValue;
+import java.util.Locale;
+
 enum Operator {
     EQ,
     IN,
@@ -7,5 +10,11 @@ enum Operator {
     GT,
     GTE,
     LT,
-    LTE
+    LTE;
+
+    @JsonValue
+    @Override
+    public String toString() {
+        return name().toLowerCase(Locale.ROOT);
+    }
 }

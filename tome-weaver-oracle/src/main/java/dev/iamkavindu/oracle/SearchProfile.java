@@ -13,8 +13,8 @@ record SearchProfile(String index, String idField, Map<String, Field> fields) {
         Assert.notEmpty(fields, "fields is required");
         var id = fields.get(idField);
         Assert.isTrue(
-                id != null && id.type() == FieldType.KEYWORD && id.sortable(),
-                () -> "id-field '" + idField + "' must name a sortable keyword field");
+                id != null && id.type() == FieldType.KEYWORD && id.sortable() && id.returned(),
+                () -> "id-field '" + idField + "' must name a sortable, returned keyword field");
     }
 
     record Field(

@@ -37,9 +37,10 @@ class SearchProfileTests {
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
                     index=                   | index is required
-                    id-field=missing         | id-field 'missing' must name a sortable keyword field
-                    id-field=count           | id-field 'count' must name a sortable keyword field
-                    fields.id.sortable=false | id-field 'id' must name a sortable keyword field
+                    id-field=missing         | id-field 'missing' must name a sortable, returned keyword field
+                    id-field=count           | id-field 'count' must name a sortable, returned keyword field
+                    fields.id.sortable=false | id-field 'id' must name a sortable, returned keyword field
+                    fields.id.returned=false | id-field 'id' must name a sortable, returned keyword field
                     fields.extra.returned=no | type is required
                     fields.count.type=number | FieldType
                     fields.count.operators=prefix | INTEGER fields allow only the operators
